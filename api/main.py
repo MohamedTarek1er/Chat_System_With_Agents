@@ -1,6 +1,8 @@
 import logging
 from contextlib import asynccontextmanager
 import threading
+from pathlib import Path
+from fastapi.staticfiles import StaticFiles
 from fastapi import FastAPI
 
 # These imports pull in the pipeline, so the heavy models load once,
@@ -32,7 +34,8 @@ app.include_router(voice.router)
 app.include_router(report.router)
 app.include_router(ocr.router)
 
-# app.mount("/", StaticFiles(directory="frontend", html=True), name="frontend")
+FRONTEND_DIR = Path(__file__).resolve().parent.parent / "frontend"
+app.mount("/", StaticFiles(directory=FRONTEND_DIR , html=True), name="frontend")
 
 
 @app.get("/health", response_model=HealthResponse, tags=["system"])

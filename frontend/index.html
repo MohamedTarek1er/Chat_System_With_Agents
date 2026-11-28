@@ -1,0 +1,680 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Multi-Agent RAG Assistant</title>
+<style>
+  :root {
+    --bg: #f4f6fb; --card: #ffffff; --text: #1d2433; --muted: #667085;
+    --border: #e1e6f0; --primary: #3b5bdb; --primary-text: #ffffff;
+    --user: #e7ecff; --assistant: #f6f7fa;
+    --danger: #d92d20; --ok: #12b76a; --warn: #b54708;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #12151c; --card: #1b1f2a; --text: #e8ebf3; --muted: #98a2b3;
+      --border: #2c3242; --primary: #6c8cff; --primary-text: #0f1320;
+      --user: #26305a; --assistant: #232838;
+      --danger: #f97066; --ok: #47cd89; --warn: #fdb022;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+         background: var(--bg); color: var(--text); }
+
+  header { height: 56px; display: flex; align-items: center; justify-content: space-between;
+           padding: 0 20px; background: var(--card); border-bottom: 1px solid var(--border); }
+  header h1 { font-size: 17px; margin: 0; }
+  .status { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); }
+  .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--muted); }
+  .dot.ok { background: var(--ok); }
+  .dot.bad { background: var(--danger); }
+
+  .app { display: grid; grid-template-columns: 340px 1fr; gap: 16px; padding: 16px;
+         height: calc(100vh - 56px); }
+  .sidebar { overflow-y: auto; display: flex; flex-direction: column; gap: 16px; min-height: 0; }
+  .card { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 14px; }
+  .card h2 { font-size: 14px; margin: 0 0 10px; }
+  .hint { font-size: 12px; color: var(--muted); margin: 6px 0 0; }
+
+  button { font: inherit; cursor: pointer; border-radius: 8px; border: 1px solid var(--border);
+           background: var(--card); color: var(--text); padding: 8px 12px; }
+  button.primary { background: var(--primary); color: var(--primary-text); border-color: var(--primary); }
+  button:disabled { opacity: .5; cursor: not-allowed; }
+  button.link { border: none; background: none; padding: 2px 6px; color: var(--primary); }
+  button.danger { color: var(--danger); }
+  button.recording { background: var(--danger); color: #fff; border-color: var(--danger);
+                     animation: pulse 1.2s infinite; }
+  @keyframes pulse { 50% { opacity: .65; } }
+  textarea, select, input[type=text] { font: inherit; color: var(--text); background: var(--card);
+           border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; width: 100%; }
+  textarea { resize: vertical; }
+
+  .dropzone { border: 2px dashed var(--border); border-radius: 10px; padding: 16px; text-align: center;
+              color: var(--muted); font-size: 13px; }
+  .dropzone.over { border-color: var(--primary); color: var(--primary); }
+  .dropzone button { margin-top: 8px; }
+  .log div { font-size: 12px; margin-top: 4px; color: var(--muted); word-break: break-word; }
+  .log div.error { color: var(--danger); }
+  ul.docs { list-style: none; margin: 10px 0 0; padding: 0; }
+  ul.docs li { display: flex; align-items: center; justify-content: space-between; gap: 8px;
+               padding: 6px 0; border-top: 1px solid var(--border); font-size: 13px; }
+  ul.docs li.empty { color: var(--muted); border-top: none; }
+  .doc-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #ocr-preview { max-width: 100%; max-height: 140px; border-radius: 8px; margin-top: 8px; display: none; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+  .chips { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+  .chip { font-size: 12px; padding: 4px 8px; border-radius: 999px; }
+
+  .chat-card { display: flex; flex-direction: column; min-height: 0; padding: 0; }
+  .chat-head { display: flex; justify-content: space-between; align-items: center;
+               padding: 12px 16px; border-bottom: 1px solid var(--border); }
+  .chat-head h2 { margin: 0; font-size: 14px; }
+  .messages { flex: 1; overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+  .msg { max-width: 85%; }
+  .msg.user { align-self: flex-end; }
+  .bubble { padding: 10px 14px; border-radius: 14px; line-height: 1.55; word-break: break-word; }
+  .user .bubble { background: var(--user); }
+  .assistant .bubble { background: var(--assistant); border: 1px solid var(--border); }
+  .assistant .bubble.thinking { color: var(--muted); font-style: italic; }
+  .msg.error .bubble { background: transparent; border: 1px solid var(--danger); color: var(--danger); }
+  .bubble p { margin: 0 0 8px; } .bubble p:last-child { margin-bottom: 0; }
+  .bubble h4 { margin: 10px 0 6px; font-size: 14px; }
+  .bubble ul { margin: 4px 0 8px; padding-left: 20px; }
+  .bubble code { background: var(--border); padding: 1px 5px; border-radius: 4px; }
+  .tag { font-size: 11px; color: var(--muted); margin-bottom: 4px; }
+  .meta { margin-top: 6px; font-size: 12px; color: var(--muted); }
+  .meta .warn { color: var(--warn); margin-bottom: 4px; }
+  .meta summary { cursor: pointer; }
+  .source { padding: 6px 0; border-top: 1px solid var(--border); }
+  .source-title { font-weight: 600; color: var(--text); }
+  .composer { border-top: 1px solid var(--border); padding: 12px 16px; }
+  .composer-row { display: flex; gap: 8px; align-items: flex-end; }
+  .composer textarea { min-height: 44px; max-height: 140px; resize: none; }
+  .voice-opts { display: flex; gap: 12px; align-items: center; margin-top: 8px; font-size: 12px;
+                color: var(--muted); flex-wrap: wrap; }
+  .voice-opts select { width: auto; padding: 4px 8px; }
+  .voice-opts label { display: flex; align-items: center; gap: 4px; }
+
+  @media (max-width: 900px) {
+    .app { grid-template-columns: 1fr; height: auto; }
+    .chat-card { height: 80vh; order: -1; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>Multi-Agent RAG Assistant</h1>
+  <div class="status"><span id="health-dot" class="dot"></span><span id="health-text">Checking API...</span></div>
+</header>
+
+<main class="app">
+  <aside class="sidebar">
+
+    <section class="card">
+      <h2>1. Documents</h2>
+      <div id="dropzone" class="dropzone">
+        Drop PDF, DOCX or TXT files here
+        <div><button id="doc-btn" type="button">Choose files</button></div>
+        <input id="doc-input" type="file" accept=".pdf,.docx,.txt" multiple hidden>
+      </div>
+      <div id="upload-log" class="log"></div>
+      <ul id="docs-list" class="docs"></ul>
+    </section>
+
+    <section class="card">
+      <h2>2. Image to text (OCR)</h2>
+      <input id="ocr-file" type="file" accept="image/*">
+      <img id="ocr-preview" alt="Selected image preview">
+      <div class="row"><button id="ocr-btn" type="button" class="primary" disabled>Extract text</button></div>
+      <div id="ocr-result" hidden>
+        <textarea id="ocr-text" rows="6" dir="auto" style="margin-top:8px"></textarea>
+        <div class="row">
+          <button id="ocr-add" type="button">Add to knowledge base</button>
+          <button id="ocr-ask" type="button">Use as question</button>
+        </div>
+      </div>
+      <div id="ocr-log" class="log"></div>
+      <p class="hint">"Add to knowledge base" saves the text as a document, so you can ask questions about the image.</p>
+    </section>
+
+    <section class="card">
+      <h2>3. PDF report</h2>
+      <textarea id="style" rows="3" placeholder="Style instructions (optional), e.g. formal, navy headings, Times font, compact spacing"></textarea>
+      <div class="chips">
+        <button class="chip" type="button" data-style="Formal and compact: Times font, navy headings, small spacing.">Formal</button>
+        <button class="chip" type="button" data-style="Colorful and friendly: teal headings, large title, sans-serif font, generous spacing.">Colorful</button>
+        <button class="chip" type="button" data-style="Minimal black and white, one font, no colors.">Minimal</button>
+      </div>
+      <div class="row"><button id="report-btn" type="button" class="primary" disabled>Generate report</button></div>
+      <div id="report-log" class="log"></div>
+      <p class="hint">Builds a PDF from the last question and answer in the chat.</p>
+    </section>
+
+  </aside>
+
+  <section class="card chat-card">
+    <div class="chat-head">
+      <h2>Chat</h2>
+      <button id="clear-btn" type="button" class="link">Clear chat</button>
+    </div>
+    <div id="messages" class="messages"></div>
+    <div class="composer">
+      <div class="composer-row">
+        <textarea id="question" rows="1" dir="auto" placeholder="Ask a question about your documents..."></textarea>
+        <button id="mic" type="button" title="Record a spoken question">Record</button>
+        <button id="send" type="button" class="primary">Send</button>
+      </div>
+      <div class="voice-opts">
+        <span>Voice:</span>
+        <select id="voice-lang">
+          <option value="">Auto-detect language</option>
+          <option value="en">English</option>
+          <option value="ar">Arabic</option>
+        </select>
+        <label><input id="voice-translate" type="checkbox"> Translate speech to English</label>
+      </div>
+    </div>
+  </section>
+</main>
+
+<script>
+"use strict";
+
+// ---------- Helpers ----------
+const $ = (id) => document.getElementById(id);
+const state = { history: [], last: null, busy: false };
+const MAX_HISTORY = 20;          // the API accepts at most 20 messages
+const MAX_RECORD_MS = 110000;    // the API limits audio to 120 s
+
+// Every request goes through here so errors look the same everywhere.
+async function api(path, options = {}) {
+  let res;
+  try {
+    res = await fetch(path, options);
+  } catch {
+    throw new Error("Cannot reach the server. Is it running?");
+  }
+  if (!res.ok) {
+    let detail = res.statusText;
+    try {
+      const data = await res.json();
+      detail = typeof data.detail === "string" ? data.detail : JSON.stringify(data.detail);
+    } catch { /* body was not JSON */ }
+    throw new Error(`${detail} (HTTP ${res.status})`);
+  }
+  return res;
+}
+
+function escapeHtml(s) {
+  return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
+// Tiny, safe markdown renderer: headings, bullets, **bold**, `code`.
+function renderMarkdown(text) {
+  const inline = (s) => s
+    .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
+    .replace(/`(.+?)`/g, "<code>$1</code>");
+  let html = "", inList = false;
+  for (const raw of escapeHtml(text).split("\n")) {
+    const line = raw.trimEnd();
+    const bullet = line.match(/^\s*[-*]\s+(.*)$/);
+    const heading = line.match(/^#{1,6}\s+(.*)$/);
+    if (bullet) {
+      if (!inList) { html += "<ul>"; inList = true; }
+      html += "<li>" + inline(bullet[1]) + "</li>";
+      continue;
+    }
+    if (inList) { html += "</ul>"; inList = false; }
+    if (heading) html += "<h4>" + inline(heading[1]) + "</h4>";
+    else if (line.trim()) html += "<p>" + inline(line) + "</p>";
+  }
+  if (inList) html += "</ul>";
+  return html;
+}
+
+function log(containerId, text, isError = false) {
+  const box = $(containerId);
+  const line = document.createElement("div");
+  line.textContent = text;
+  if (isError) line.className = "error";
+  box.appendChild(line);
+  while (box.children.length > 6) box.removeChild(box.firstChild);
+}
+
+function downloadBlob(blob, filename) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
+}
+
+// ---------- Chat rendering ----------
+const chat = $("messages");
+
+function addMessage(role, text, opts = {}) {
+  const wrap = document.createElement("div");
+  wrap.className = "msg " + role;
+  if (opts.tag) {
+    const tag = document.createElement("div");
+    tag.className = "tag";
+    tag.textContent = opts.tag;
+    wrap.appendChild(tag);
+  }
+  const bubble = document.createElement("div");
+  bubble.className = "bubble";
+  bubble.setAttribute("dir", "auto");   // right-to-left text (Arabic) renders correctly
+  if (role === "assistant") bubble.innerHTML = renderMarkdown(text);
+  else bubble.textContent = text;
+  wrap.appendChild(bubble);
+  if (opts.meta) wrap.appendChild(opts.meta);
+  chat.appendChild(wrap);
+  chat.scrollTop = chat.scrollHeight;
+  return wrap;
+}
+
+function addError(message) {
+  addMessage("error", message);
+}
+
+function addThinking(label = "Thinking") {
+  const wrap = addMessage("assistant", "");
+  const bubble = wrap.querySelector(".bubble");
+  bubble.classList.add("thinking");
+  const start = Date.now();
+  const update = () => { bubble.textContent = `${label}... ${Math.round((Date.now() - start) / 1000)}s`; };
+  update();
+  const timer = setInterval(update, 1000);
+  return { remove() { clearInterval(timer); wrap.remove(); } };
+}
+
+function buildSources(sources, complete) {
+  const box = document.createElement("div");
+  box.className = "meta";
+  if (complete === false) {
+    const warn = document.createElement("div");
+    warn.className = "warn";
+    warn.textContent = "Limited evidence: the system stopped searching after reaching its loop limit.";
+    box.appendChild(warn);
+  }
+  if (sources && sources.length) {
+    const details = document.createElement("details");
+    const summary = document.createElement("summary");
+    summary.textContent = `Sources (${sources.length})`;
+    details.appendChild(summary);
+    for (const src of sources) {
+      const item = document.createElement("div");
+      item.className = "source";
+      const title = document.createElement("div");
+      title.className = "source-title";
+      title.textContent = src.doc_name + (src.page ? ", p. " + src.page : "");
+      const snippet = document.createElement("div");
+      snippet.setAttribute("dir", "auto");
+      const flat = (src.text || "").replace(/\s+/g, " ");
+      snippet.textContent = flat.slice(0, 220) + (flat.length > 220 ? "..." : "");
+      item.append(title, snippet);
+      details.appendChild(item);
+    }
+    box.appendChild(details);
+  }
+  return box;
+}
+
+function showAnswer(question, data) {
+  addMessage("assistant", data.answer || "(empty answer)", {
+    meta: buildSources(data.sources, data.evidence_complete),
+  });
+  state.history.push({ role: "user", content: question },
+                     { role: "assistant", content: data.answer || "" });
+  state.history = state.history.slice(-MAX_HISTORY);
+  state.last = {
+    question,
+    answer: data.answer || "",
+    analysis: data.analysis || "",   // empty unless /query returns it
+    sources: data.sources || [],
+  };
+  updateButtons();
+}
+
+function isRecording() { return recorder && recorder.state === "recording"; }
+
+function setBusy(flag) {
+  state.busy = flag;
+  updateButtons();
+}
+
+function updateButtons() {
+  $("send").disabled = state.busy;
+  if (!isRecording()) $("mic").disabled = state.busy;
+  $("report-btn").disabled = state.busy || !state.last;
+}
+
+// ---------- Text question ----------
+async function sendQuestion(text) {
+  text = text.trim();
+  if (!text || state.busy) return;
+  addMessage("user", text);
+  setBusy(true);
+  const thinking = addThinking();
+  try {
+    const res = await api("/query", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ question: text, chat_history: state.history }),
+    });
+    const data = await res.json();
+    thinking.remove();
+    showAnswer(text, data);
+  } catch (err) {
+    thinking.remove();
+    addError(err.message);
+  } finally {
+    setBusy(false);
+  }
+}
+
+$("send").addEventListener("click", () => {
+  const box = $("question");
+  const text = box.value;
+  box.value = "";
+  sendQuestion(text);
+});
+$("question").addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); $("send").click(); }
+});
+$("clear-btn").addEventListener("click", () => {
+  state.history = [];
+  state.last = null;
+  chat.innerHTML = "";
+  welcome();
+  updateButtons();
+});
+
+function welcome() {
+  addMessage("assistant",
+    "Upload documents on the left, then ask a question by typing or by recording your voice.");
+}
+
+// ---------- Voice ----------
+let recorder = null, recStream = null, recChunks = [], recTimer = null, recStart = 0;
+
+function pickMimeType() {
+  const options = ["audio/webm;codecs=opus", "audio/webm", "audio/ogg;codecs=opus", "audio/mp4"];
+  return options.find((t) => window.MediaRecorder && MediaRecorder.isTypeSupported(t)) || "";
+}
+function extensionFor(mime) {
+  if (mime.includes("ogg")) return "ogg";
+  if (mime.includes("mp4")) return "m4a";
+  return "webm";
+}
+function resetMicButton() {
+  const mic = $("mic");
+  mic.classList.remove("recording");
+  mic.textContent = "Record";
+  mic.disabled = state.busy;
+}
+
+async function toggleRecording() {
+  if (isRecording()) { recorder.stop(); return; }
+  if (!navigator.mediaDevices || !window.MediaRecorder) {
+    addError("This browser cannot record audio.");
+    return;
+  }
+  if (!window.isSecureContext) {
+    addError("Microphone access needs http://localhost or HTTPS.");
+    return;
+  }
+  try {
+    recStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+  } catch {
+    addError("Microphone permission was denied.");
+    return;
+  }
+  const mimeType = pickMimeType();
+  recorder = new MediaRecorder(recStream, mimeType ? { mimeType } : undefined);
+  recChunks = [];
+  recorder.ondataavailable = (e) => { if (e.data.size) recChunks.push(e.data); };
+  recorder.onstop = () => onRecordingStopped(recorder.mimeType || mimeType || "audio/webm");
+  recorder.start();
+
+  recStart = Date.now();
+  const mic = $("mic");
+  mic.classList.add("recording");
+  recTimer = setInterval(() => {
+    const secs = Math.floor((Date.now() - recStart) / 1000);
+    mic.textContent = `Stop ${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")}`;
+    if (Date.now() - recStart > MAX_RECORD_MS) recorder.stop();
+  }, 250);
+  mic.textContent = "Stop 0:00";
+}
+
+function onRecordingStopped(mimeType) {
+  clearInterval(recTimer);
+  recStream.getTracks().forEach((t) => t.stop());
+  recorder = null;
+  resetMicButton();
+  const blob = new Blob(recChunks, { type: mimeType });
+  if (blob.size < 1000) { addError("The recording was too short."); return; }
+  sendVoice(blob);
+}
+
+async function sendVoice(blob) {
+  const form = new FormData();
+  form.append("audio", blob, "recording." + extensionFor(blob.type));
+  form.append("chat_history", JSON.stringify(state.history));
+  const lang = $("voice-lang").value;
+  if (lang) form.append("language", lang);
+  form.append("translate", $("voice-translate").checked ? "true" : "false");
+
+  setBusy(true);
+  const thinking = addThinking("Transcribing and thinking");
+  try {
+    const res = await api("/voice-query", { method: "POST", body: form });
+    const data = await res.json();
+    thinking.remove();
+    addMessage("user", data.transcript, {
+      tag: `Voice, ${data.language}, ${data.duration_seconds}s`,
+    });
+    showAnswer(data.transcript, data);
+  } catch (err) {
+    thinking.remove();
+    addError(err.message);
+  } finally {
+    setBusy(false);
+  }
+}
+$("mic").addEventListener("click", toggleRecording);
+
+// ---------- Documents ----------
+async function refreshDocs() {
+  const list = $("docs-list");
+  try {
+    const data = await (await api("/documents")).json();
+    renderDocs(data.documents || []);
+  } catch (err) {
+    list.innerHTML = "";
+    const li = document.createElement("li");
+    li.className = "empty";
+    li.textContent = "Could not load documents: " + err.message;
+    list.appendChild(li);
+  }
+}
+
+function renderDocs(names) {
+  const list = $("docs-list");
+  list.innerHTML = "";
+  if (!names.length) {
+    const li = document.createElement("li");
+    li.className = "empty";
+    li.textContent = "No documents yet.";
+    list.appendChild(li);
+    return;
+  }
+  for (const name of names) {
+    const li = document.createElement("li");
+    const label = document.createElement("span");
+    label.className = "doc-name";
+    label.textContent = name;
+    label.title = name;
+    const del = document.createElement("button");
+    del.type = "button";
+    del.className = "link danger";
+    del.textContent = "Delete";
+    del.addEventListener("click", () => deleteDocument(name));
+    li.append(label, del);
+    list.appendChild(li);
+  }
+}
+
+async function uploadFile(file) {
+  const form = new FormData();
+  form.append("file", file, file.name);
+  return (await api("/documents", { method: "POST", body: form })).json();
+}
+
+async function handleFiles(files) {
+  for (const file of files) {
+    log("upload-log", `Uploading ${file.name}...`);
+    try {
+      const result = await uploadFile(file);
+      log("upload-log", `${result.document_name}: ${result.chunks_stored} chunks indexed`);
+    } catch (err) {
+      log("upload-log", `${file.name}: ${err.message}`, true);
+    }
+  }
+  refreshDocs();
+}
+
+async function deleteDocument(name) {
+  if (!confirm(`Delete "${name}" from the knowledge base?`)) return;
+  try {
+    await api("/documents/" + encodeURIComponent(name), { method: "DELETE" });
+    log("upload-log", `Deleted ${name}`);
+  } catch (err) {
+    log("upload-log", `${name}: ${err.message}`, true);
+  }
+  refreshDocs();
+}
+
+const dropzone = $("dropzone");
+$("doc-btn").addEventListener("click", () => $("doc-input").click());
+$("doc-input").addEventListener("change", (e) => { handleFiles([...e.target.files]); e.target.value = ""; });
+dropzone.addEventListener("dragover", (e) => { e.preventDefault(); dropzone.classList.add("over"); });
+dropzone.addEventListener("dragleave", () => dropzone.classList.remove("over"));
+dropzone.addEventListener("drop", (e) => {
+  e.preventDefault();
+  dropzone.classList.remove("over");
+  handleFiles([...e.dataTransfer.files]);
+});
+
+// ---------- OCR ----------
+let ocrFile = null;
+
+$("ocr-file").addEventListener("change", (e) => {
+  ocrFile = e.target.files[0] || null;
+  const preview = $("ocr-preview");
+  if (preview.src) URL.revokeObjectURL(preview.src);
+  if (ocrFile) {
+    preview.src = URL.createObjectURL(ocrFile);
+    preview.style.display = "block";
+  } else {
+    preview.removeAttribute("src");
+    preview.style.display = "none";
+  }
+  $("ocr-btn").disabled = !ocrFile;
+  $("ocr-result").hidden = true;
+});
+
+$("ocr-btn").addEventListener("click", async () => {
+  if (!ocrFile) return;
+  const button = $("ocr-btn");
+  button.disabled = true;
+  log("ocr-log", "Reading text from the image...");
+  try {
+    const form = new FormData();
+    form.append("image", ocrFile, ocrFile.name);
+    const data = await (await api("/ocr", { method: "POST", body: form })).json();
+    $("ocr-text").value = data.text || "";
+    $("ocr-result").hidden = false;
+    log("ocr-log", data.text && data.text.trim() ? "Text extracted. Review it, then choose an action."
+                                                   : "No text was found in this image.");
+  } catch (err) {
+    log("ocr-log", err.message, true);
+  } finally {
+    button.disabled = false;
+  }
+});
+
+// The OCR endpoint only returns text, so we add it to the knowledge base by
+// uploading it as a .txt document through the normal /documents endpoint.
+$("ocr-add").addEventListener("click", async () => {
+  const text = $("ocr-text").value.trim();
+  if (!text) return;
+  const base = (ocrFile ? ocrFile.name : "image").replace(/\.[^.]+$/, "");
+  const file = new File([text], `${base}_ocr.txt`, { type: "text/plain" });
+  try {
+    const result = await uploadFile(file);
+    log("ocr-log", `Added as ${result.document_name} (${result.chunks_stored} chunks)`);
+    refreshDocs();
+  } catch (err) {
+    log("ocr-log", err.message, true);
+  }
+});
+
+$("ocr-ask").addEventListener("click", () => {
+  $("question").value = $("ocr-text").value.trim();
+  $("question").focus();
+});
+
+// ---------- Report ----------
+document.querySelectorAll(".chip").forEach((chip) => {
+  chip.addEventListener("click", () => { $("style").value = chip.dataset.style; });
+});
+
+$("report-btn").addEventListener("click", async () => {
+  if (!state.last) return;
+  const button = $("report-btn");
+  button.disabled = true;
+  log("report-log", "Generating the report (this can take a while)...");
+  try {
+    const res = await api("/report", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        question: state.last.question,
+        answer: state.last.answer,
+        analysis: state.last.analysis,
+        sources: state.last.sources,
+        style_request: $("style").value.trim(),
+      }),
+    });
+    downloadBlob(await res.blob(), "report.pdf");
+    log("report-log", "Report downloaded (report.pdf).");
+  } catch (err) {
+    log("report-log", err.message, true);
+  } finally {
+    updateButtons();
+  }
+});
+
+// ---------- Health ----------
+async function checkHealth() {
+  let ok = false;
+  try { ok = (await fetch("/health")).ok; } catch { ok = false; }
+  $("health-dot").className = "dot " + (ok ? "ok" : "bad");
+  $("health-text").textContent = ok ? "API online" : "API offline";
+}
+
+// ---------- Start ----------
+welcome();
+refreshDocs();
+checkHealth();
+setInterval(checkHealth, 20000);
+</script>
+</body>
+</html>
