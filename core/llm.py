@@ -10,14 +10,14 @@ def get_llm(temperature: float | None = LLM_TEMPERATURE) -> ChatOpenAI:
         raise ValueError(
             "Missing OPENAI_API_KEY. Create a .env file in the project root with OPENAI_API_KEY=your_key."
         )
-    extra = {}
-    if temperature is not None:
-        extra["temperature"] = temperature
+    # extra = {}
+    # if temperature is not None:
+    #     extra["temperature"] = temperature
     return ChatOpenAI(
         api_key=OPENAI_API_KEY,
         base_url=OPENAI_BASE_URL,
         model=OPENAI_MODEL,
-        **extra
+        # **extra
     )
 
 
